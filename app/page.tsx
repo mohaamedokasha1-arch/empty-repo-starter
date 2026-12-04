@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
 import { Logo } from '@/components/Logo';
+import { SiteFooter } from '@/components/SiteFooter';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   BeakerIcon,
@@ -38,7 +39,7 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { n: '١', title: 'اربط قنواتك', text: 'ضيف Facebook Page ID و Instagram Account ID مع الـ Page Access Token.' },
+  { n: '١', title: 'اربط صفحتك', text: 'دوس «ربط صفحة فيسبوك» ووافق على فيسبوك — الصفحة والإنستجرام بيتوصلوا لوحدهم.' },
   { n: '٢', title: 'Add بيانات البيزنس', text: 'اكتب منتجاتك وأسعارك ومواعيدك وشحنك، وحدد نبرة الرد اللي تحبها.' },
   { n: '٣', title: 'جرّب وفعّل', text: 'اختبر الـ Agent في الشات التجريبي، وبعدين شغّل البوت بضغطة واحدة.' },
 ];
@@ -184,9 +185,7 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 py-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        صُنع بحب لبيزنسات مصر الصغيرة 💚 — RaddAI MVP
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

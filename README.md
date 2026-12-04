@@ -15,7 +15,9 @@ A production-ready MVP built on 100% free-tier-friendly infrastructure:
 ## Features
 
 - **Arabic RTL dashboard** (login/register via Supabase Auth, dark/light mode).
-- **Channels configuration** — Facebook Page ID, Instagram Business Account ID, one shared Meta Page Access Token, and separate ON/OFF toggles for the Facebook bot and the Instagram bot.
+- **One-click Page connect (OAuth)** — زر «ربط صفحة فيسبوك» بيستخدم Facebook Login for Business: صاحب البيزنس بيوافق على فيسبوك والتطبيق بيحفظ Page ID + Instagram Business Account ID + توكن صفحة طويل الأمد لوحده، ويشترك في الصفحة (`subscribed_apps`) عشان الرسايل توصل.
+- **Channels configuration (manual fallback)** — لو الـ OAuth مش متظبط، لسه فيه حقول يدوية: Facebook Page ID، Instagram Business Account ID، توكن واحد مشترك، ومفاتيح تشغيل منفصلة للفيسبوك والإنستجرام.
+- **Privacy Policy + Data Deletion pages** (`/privacy`, `/data-deletion`) بالعربي والإنجليزي — شرط أساسي لميتا.
 - **Business Knowledge Base** — products/services, prices, address, working hours, shipping, FAQs + optional tone-of-voice notes ("ودود وشبابي" / "رسمي ومحترم").
 - **Test Agent chat box** — chat with the AI inside the dashboard using your saved knowledge base before going live.
 - **Recent Conversations log** — latest customer messages & AI replies tagged with the Facebook/Instagram icon.
@@ -28,14 +30,19 @@ A production-ready MVP built on 100% free-tier-friendly infrastructure:
 .
 ├── app
 │   ├── api
+│   │   ├── meta/oauth/start/route.ts     # بيودّي لصفحة موافقة فيسبوك
+│   │   ├── meta/oauth/callback/route.ts  # code → توكن → حفظ الصفحة + اشتراك
 │   │   ├── test-chat/route.ts      # Test Agent chat API (auth + RLS)
 │   │   └── webhook/route.ts        # Unified Meta webhook (GET verify + POST)
 │   ├── auth/callback/route.ts      # Supabase email-confirmation callback
 │   ├── dashboard
 │   │   ├── actions.ts              # Server Actions (save channels / knowledge)
 │   │   └── page.tsx                # Dashboard (server-rendered)
+│   ├── dashboard/connect/page.tsx   # اختيار الصفحة لما يكون فيه أكتر من واحدة
 │   ├── login/page.tsx
 │   ├── register/page.tsx
+│   ├── privacy/page.tsx            # سياسة الخصوصية (AR + EN)
+│   ├── data-deletion/page.tsx      # حذف البيانات (AR + EN)
 │   ├── globals.css
 │   ├── layout.tsx                  # RTL + theme bootstrap
 │   └── page.tsx                    # Landing page
@@ -43,6 +50,8 @@ A production-ready MVP built on 100% free-tier-friendly infrastructure:
 ├── lib
 │   ├── gemini.ts                   # Gemini AI service (gemini-2.5-flash)
 │   ├── meta.ts                     # Meta Graph API client (send + typing_on)
+│   ├── meta-oauth.ts               # Facebook Login (OAuth): توكن، صفحات، اشتراك
+│   ├── meta-connect.ts             # حفظ الصفحة في channels + كوكيز الربط
 │   ├── prompts.ts                  # Hardcoded Egyptian Arabic system prompt
 │   ├── supabase/                   # browser / server / service-role / middleware clients
 │   └── utils.ts

@@ -54,6 +54,39 @@ serve all routes (including the unified `/api/webhook`) on the Workers runtime.
 
 ---
 
+### 3b) One-click Page connect (OAuth) — "ربط الصفحة بضغطة واحدة"
+
+بدل ما كل صاحب بيزنس يجيب Page ID وتوكن بإيده، التطبيق فيه زرار **«ربط صفحة فيسبوك»**
+بيستخدم Facebook Login for Business. بعد الموافقة بيحفظ لوحده: Page ID، الـ
+Instagram Business Account ID المرتبط بالصفحة، وتوكن صفحة طويل الأمد — وكمان
+بيشترك التطبيق في الصفحة (`subscribed_apps`) عشان الـ webhook يوصل.
+
+**١) في Meta App Dashboard → App settings → Basic:**
+- **App ID** → `META_APP_ID`
+- **App secret** (Show) → `META_APP_SECRET`
+- **Privacy Policy URL:** `https://<worker>.<subdomain>.workers.dev/privacy`
+- **Data Deletion Instructions URL:** `https://<worker>.<subdomain>.workers.dev/data-deletion`
+- **App domains:** `<subdomain>.workers.dev`
+
+**٢) في Meta App Dashboard → Facebook Login for Business → Settings:**
+- **Valid OAuth Redirect URIs:** `https://<worker>.<subdomain>.workers.dev/api/meta/oauth/callback`
+- **Client OAuth Login / Web OAuth Login:** On
+- **Enforce HTTPS:** On
+
+**٣) الصلاحيات المطلوبة (Permissions and features):**
+`pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`,
+`pages_messaging`, `business_management`, `instagram_basic`,
+`instagram_manage_messages`.
+
+> في وضع Development التطبيق بيشتغل لصفحات الأدمن/المطوّرين/التسترات بس.
+> الصلاحيات المتقدمة (`pages_messaging`, `instagram_manage_messages`,
+> `pages_manage_metadata`) بتحتاج App Review + Business Verification قبل Live.
+
+**٤) على Cloudflare:** ضيف `META_APP_ID` كـ Variable، و`META_APP_SECRET` كـ Secret
+(وبتستخدم كمان للتحقق من توقيع الـ webhook `X-Hub-Signature-256`).
+
+---
+
 ## 4) Deploy on Cloudflare
 
 There are two ways. **Option A (Git-based) is recommended** because the dashboard sets
@@ -76,6 +109,8 @@ environment variables once and makes them available at both build and runtime.
    | `SUPABASE_SERVICE_ROLE_KEY` | **Secret (encrypted)** | your service-role key — server/webhook only |
    | `GEMINI_API_KEY` | **Secret (encrypted)** | your Gemini key — runtime only |
    | `META_VERIFY_TOKEN` | **Secret (encrypted)** | your verify string — runtime only |
+   | `META_APP_ID` | **Variable (plaintext)** | App ID — needed by the one-click connect |
+   | `META_APP_SECRET` | **Secret (encrypted)** | App secret — OAuth code exchange + webhook signature check |
 
    > The two `NEXT_PUBLIC_*` values are inlined into the browser bundle at **build** time,
    > so they must be present when the build runs. Plaintext "Variables" in Workers Builds are

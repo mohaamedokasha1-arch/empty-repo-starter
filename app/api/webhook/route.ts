@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServiceClient, hasServiceConfig } from '@/lib/supabase/service';
 import { generateAiReply, isGeminiConfigured } from '@/lib/gemini';
 import { sendTextMessage, sendTypingOn } from '@/lib/meta';
@@ -17,6 +18,34 @@ const ATTACHMENT_REPLY =
 /** Sent if the AI service fails, so the customer never gets silence. */
 const AI_FALLBACK_REPLY =
   'معلش جداً، في ضغط مؤقت عندي دلوقتي 🙏 ابعترلي رسالة تانية بعد شوية لو سمحت.';
+
+
+/* ------------------------------------------------------------------ */
+/* Signature check (X-Hub-Signature-256)                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * يتحقق إن الطلب فعلاً جاي من Meta.
+ * بيتفعّل تلقائيًا أول ما META_APP_SECRET يتحط في إعدادات السيرفر
+ * (Meta بتطلب تفعيله لما التطبيق يتحول لـ Live). من غيره بنعدّي الطلب
+ * عشان التطبيق يفضل شغال في وضع التطوير.
+ */
+function verifyMetaSignature(
+  rawBody: string,
+  header: string | null,
+): 'ok' | 'skipped' | 'invalid' {
+  const appSecret = (process.env.META_APP_SECRET ?? '').trim();
+  if (!appSecret) return 'skipped';
+  if (!header || !header.startsWith('sha256=')) return 'invalid';
+
+  const expected = header.slice('sha256='.length).trim();
+  const actual = createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex');
+
+  const a = Buffer.from(actual, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return 'invalid';
+  return timingSafeEqual(a, b) ? 'ok' : 'invalid';
+}
 
 /* ------------------------------------------------------------------ */
 /* GET — Webhook verification (Meta calls this once when subscribing) */
@@ -45,9 +74,18 @@ export async function GET(request: Request) {
 /* POST — Incoming events for BOTH Messenger and Instagram DMs        */
 /* ------------------------------------------------------------------ */
 export async function POST(request: Request) {
+  // Read the raw body first: Meta signs exactly these bytes
+  // (X-Hub-Signature-256 = sha256=<hmac of the raw payload with the App Secret>).
+  const rawBody = await request.text();
+
+  if (verifyMetaSignature(rawBody, request.headers.get('x-hub-signature-256')) === 'invalid') {
+    console.warn('[webhook] Rejected: bad X-Hub-Signature-256.');
+    return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
+  }
+
   let body: any = null;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     body = null;
   }

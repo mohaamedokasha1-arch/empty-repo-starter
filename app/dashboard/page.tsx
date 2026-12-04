@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { hasSupabaseConfig } from '@/lib/supabase/env';
+import { hasMetaOAuthConfig } from '@/lib/meta-oauth';
 import { Logo } from '@/components/Logo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { LogoutButton } from '@/components/LogoutButton';
 import { SetupNotice } from '@/components/SetupNotice';
+import { MetaConnectCard } from '@/components/MetaConnectCard';
 import { ChannelsForm } from '@/components/ChannelsForm';
 import { KnowledgeForm } from '@/components/KnowledgeForm';
 import { TestChat } from '@/components/TestChat';
@@ -15,7 +17,23 @@ import type { Channel, Message } from '@/types/database';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'لوحة التحكم' };
 
-export default async function DashboardPage() {
+type DashboardSearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function first(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: DashboardSearchParams;
+}) {
+  const params = await searchParams;
+  const metaConnected = first(params.meta_connected);
+  const metaError = first(params.meta_error);
+  const metaWarn = first(params.meta_warn);
+
   if (!hasSupabaseConfig()) {
     return (
       <div className="min-h-screen">
@@ -51,6 +69,13 @@ export default async function DashboardPage() {
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-8 lg:grid-cols-2">
         {/* Right column (start side in RTL): configuration */}
         <div className="space-y-6">
+          <MetaConnectCard
+            channel={typedChannel}
+            oauthReady={hasMetaOAuthConfig()}
+            connected={metaConnected}
+            error={metaError}
+            warning={metaWarn}
+          />
           <ChannelsForm channel={typedChannel} />
           <KnowledgeForm channel={typedChannel} />
         </div>
