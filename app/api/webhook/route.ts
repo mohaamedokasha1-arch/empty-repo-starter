@@ -1,0 +1,212 @@
+import { NextResponse } from 'next/server';
+import { createServiceClient, hasServiceConfig } from '@/lib/supabase/service';
+import { generateAiReply, isGeminiConfigured } from '@/lib/gemini';
+import { sendTextMessage, sendTypingOn } from '@/lib/meta';
+import { randomBetween, sleep } from '@/lib/utils';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+type WebhookObject = 'page' | 'instagram';
+type Platform = 'facebook' | 'instagram';
+
+/** Sent when a customer sends a non-text message (image, sticker, …). */
+const ATTACHMENT_REPLY =
+  'عذراً، مش قادر أفتح المرفق دلوقتي 😅 يا ريت تكتب سؤالك نص وهرد عليك على طول.';
+
+/** Sent if the AI service fails, so the customer never gets silence. */
+const AI_FALLBACK_REPLY =
+  'معلش جداً، في ضغط مؤقت عندي دلوقتي 🙏 ابعترلي رسالة تانية بعد شوية لو سمحت.';
+
+/* ------------------------------------------------------------------ */
+/* GET — Webhook verification (Meta calls this once when subscribing) */
+/* ------------------------------------------------------------------ */
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const mode = searchParams.get('hub.mode');
+  const token = searchParams.get('hub.verify_token');
+  const challenge = searchParams.get('hub.challenge');
+
+  const verifyToken = process.env.META_VERIFY_TOKEN;
+
+  if (mode === 'subscribe' && token && verifyToken && token === verifyToken) {
+    // Meta expects the challenge value back as a plain-text body.
+    return new NextResponse(challenge ?? '', {
+      status: 200,
+      headers: { 'Content-Type': 'text/plain' },
+    });
+  }
+
+  console.warn('[webhook] Verification failed. mode=', mode);
+  return NextResponse.json({ error: 'Verification failed' }, { status: 403 });
+}
+
+/* ------------------------------------------------------------------ */
+/* POST — Incoming events for BOTH Messenger and Instagram DMs        */
+/* ------------------------------------------------------------------ */
+export async function POST(request: Request) {
+  let body: any = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+
+  // Always answer Meta with 200 for anything we can't/shouldn't process,
+  // to avoid endless redelivery storms.
+  if (!body) return NextResponse.json({ received: true });
+
+  const object = body.object as WebhookObject | undefined;
+  if (object !== 'page' && object !== 'instagram') {
+    return NextResponse.json({ received: true });
+  }
+
+  if (!hasServiceConfig() || !isGeminiConfigured()) {
+    console.error(
+      '[webhook] Server not fully configured — missing SUPABASE_SERVICE_ROLE_KEY or GEMINI_API_KEY.',
+    );
+    return NextResponse.json({ received: true });
+  }
+
+  const supabase = createServiceClient();
+
+  for (const entry of Array.isArray(body.entry) ? body.entry : []) {
+    for (const event of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+      try {
+        await handleEvent(
+          supabase,
+          event,
+          object === 'page' ? 'facebook' : 'instagram',
+        );
+      } catch (err) {
+        console.error('[webhook] Failed to handle event:', err);
+      }
+    }
+  }
+
+  return NextResponse.json({ received: true });
+}
+
+/* ------------------------------------------------------------------ */
+/* Event processing pipeline                                          */
+/* ------------------------------------------------------------------ */
+async function handleEvent(supabase: any, event: any, platform: Platform) {
+  const message = event?.message;
+  const senderId: string | undefined = event?.sender?.id;
+  const recipientId: string | undefined = event?.recipient?.id;
+
+  // Ignore non-message events (deliveries, reads, postbacks, …).
+  if (!message || !senderId || !recipientId) return;
+
+  // Ignore echoes (messages the page/agent itself sent).
+  if (message.is_echo) return;
+
+  // Ignore duplicates — Meta redelivers events that time out.
+  const externalId: string | null = message.mid ?? null;
+  if (externalId) {
+    const { data: existing } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('external_id', externalId)
+      .limit(1);
+    if (existing && existing.length > 0) return;
+  }
+
+  // Find the RaddAI channel that owns this recipient
+  // (Facebook Page ID for Messenger, Instagram Business Account ID for DMs).
+  const idColumn = platform === 'facebook' ? 'facebook_page_id' : 'instagram_account_id';
+  const { data: channel } = await supabase
+    .from('channels')
+    .select('*')
+    .eq(idColumn, recipientId)
+    .maybeSingle();
+
+  if (!channel) return;
+
+  // Respect the per-platform bot toggle.
+  const botEnabled =
+    platform === 'facebook' ? channel.fb_bot_enabled : channel.ig_bot_enabled;
+  if (!botEnabled) return;
+
+  const text: string =
+    typeof message.text === 'string' ? message.text.trim() : '';
+
+  // Non-text message (image, sticker, …) → politely ask the customer to type.
+  if (!text) {
+    await sendTextMessage(channel.page_access_token, senderId, ATTACHMENT_REPLY);
+    await supabase.from('messages').insert({
+      user_id: channel.user_id,
+      channel_id: channel.id,
+      platform,
+      sender_id: senderId,
+      role: 'customer',
+      content: '[مرفق بدون نص]',
+      external_id: externalId,
+    });
+    await supabase.from('messages').insert({
+      user_id: channel.user_id,
+      channel_id: channel.id,
+      platform,
+      sender_id: senderId,
+      role: 'agent',
+      content: ATTACHMENT_REPLY,
+    });
+    return;
+  }
+
+  // Conversation memory: last 6 messages for this sender + platform.
+  const { data: historyRows } = await supabase
+    .from('messages')
+    .select('role, content')
+    .eq('user_id', channel.user_id)
+    .eq('sender_id', senderId)
+    .eq('platform', platform)
+    .order('created_at', { ascending: false })
+    .limit(6);
+  const history = (historyRows ?? []).reverse();
+
+  // Save the customer's message.
+  await supabase.from('messages').insert({
+    user_id: channel.user_id,
+    channel_id: channel.id,
+    platform,
+    sender_id: senderId,
+    role: 'customer',
+    content: text,
+    external_id: externalId,
+  });
+
+  // Human-like behavior: typing indicator + a natural 3–4 second pause.
+  await sendTypingOn(channel.page_access_token, senderId);
+  await sleep(randomBetween(3000, 4000));
+
+  // Generate the reply with Gemini (system prompt + knowledge base + history).
+  let reply: string | null = null;
+  try {
+    reply = await generateAiReply({
+      message: text,
+      history,
+      businessInfo: channel.business_info,
+      toneNotes: channel.tone_notes,
+    });
+  } catch (err) {
+    console.error('[webhook] Gemini error:', err);
+  }
+  const finalReply = reply ?? AI_FALLBACK_REPLY;
+
+  // Send the reply back through the Meta Graph API (Messenger & Instagram).
+  const result = await sendTextMessage(channel.page_access_token, senderId, finalReply);
+
+  if (result.ok) {
+    await supabase.from('messages').insert({
+      user_id: channel.user_id,
+      channel_id: channel.id,
+      platform,
+      sender_id: senderId,
+      role: 'agent',
+      content: finalReply,
+    });
+  } else {
+    console.error('[webhook] Failed to deliver reply to Meta:', result.error);
+  }
+}
