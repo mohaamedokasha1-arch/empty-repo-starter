@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createServiceClient, hasServiceConfig } from '@/lib/supabase/service';
 import { generateAiReply, isGeminiConfigured } from '@/lib/gemini';
 import { sendTextMessage, sendTypingOn } from '@/lib/meta';
@@ -61,30 +61,65 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true });
   }
 
+  // Respond to Meta IMMEDIATELY, then finish the slow work — the typing
+  // indicator, the 3–4s "human" pause, the Gemini call, the Graph send and the
+  // DB writes — in the background.
+  //
+  // On Cloudflare Workers, Next.js `after()` is backed by `ctx.waitUntil()`:
+  // the Worker stays alive (up to 30s) to finish the task while Meta has
+  // already received its 200. Because Meta never sees a timeout, it will NOT
+  // redeliver the event — which is exactly what used to cause duplicate
+  // replies when the synchronous handler exceeded Meta's response window.
+  scheduleBackground(() => processWebhookBody(body, object));
+
+  return NextResponse.json({ received: true });
+}
+
+/**
+ * Schedules `task` to run after the response is sent.
+ *
+ * Uses Next.js `after()` — which OpenNext maps to Cloudflare's `ctx.waitUntil()`
+ * — with an inline fallback for runtimes that don't support it, so background
+ * work is never silently dropped.
+ */
+function scheduleBackground(task: () => Promise<void>) {
+  try {
+    after(async () => {
+      try {
+        await task();
+      } catch (err) {
+        console.error('[webhook] background task failed:', err);
+      }
+    });
+  } catch (err) {
+    // `after()` unavailable (e.g. unsupported runtime) — process inline so the
+    // customer still gets a reply (the previous synchronous behaviour).
+    console.warn('[webhook] after() unavailable — processing inline.', err);
+    task().catch((e) => console.error('[webhook] task failed:', e));
+  }
+}
+
+/** The heavy lifting, now running in the background after the 200 is sent. */
+async function processWebhookBody(body: any, object: WebhookObject) {
   if (!hasServiceConfig() || !isGeminiConfigured()) {
     console.error(
       '[webhook] Server not fully configured — missing SUPABASE_SERVICE_ROLE_KEY or GEMINI_API_KEY.',
     );
-    return NextResponse.json({ received: true });
+    return;
   }
 
   const supabase = createServiceClient();
+  const platform: Platform = object === 'page' ? 'facebook' : 'instagram';
 
   for (const entry of Array.isArray(body.entry) ? body.entry : []) {
     for (const event of Array.isArray(entry?.messaging) ? entry.messaging : []) {
       try {
-        await handleEvent(
-          supabase,
-          event,
-          object === 'page' ? 'facebook' : 'instagram',
-        );
+        await handleEvent(supabase, event, platform);
       } catch (err) {
         console.error('[webhook] Failed to handle event:', err);
       }
     }
   }
-
-  return NextResponse.json({ received: true });
 }
 
 /* ------------------------------------------------------------------ */

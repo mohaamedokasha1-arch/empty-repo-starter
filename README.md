@@ -67,9 +67,15 @@ Then follow **[DEPLOYMENT.md](./DEPLOYMENT.md)** to deploy on **Cloudflare Worke
 
 ## How the webhook works
 
+The route returns `200` to Meta **immediately**, then finishes the slow work in the
+background via Next.js `after()` — which OpenNext maps to Cloudflare `ctx.waitUntil()`.
+This keeps the Worker alive (≤30s) to complete the reply while Meta never sees a timeout,
+so it won't redeliver the event (the old cause of duplicate replies).
+
 ```
 Customer message
    └─▶ Meta ──POST /api/webhook──▶ RaddAI
+         0. respond 200 instantly, then run steps 1–8 in the background (waitUntil)
          1. ignore echoes / duplicates (by `mid`) / non-message events
          2. find channel by recipient ID (Page ID or IG Account ID)
          3. stop if that platform's bot toggle is OFF

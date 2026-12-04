@@ -168,7 +168,7 @@ After deploying, your webhook URL is:
 | Build fails: "Cannot find module '@opennextjs/cloudflare'" | Make sure dev dependencies are installed (`npm install` — not `--production`) and the build command is `npx opennextjs-cloudflare build`. |
 | Bot doesn't reply on Messenger | Page ID matches exactly; **بوت فيسبوك** toggle ON; token has `pages_messaging`; subscribed to `messages`. |
 | Bot doesn't reply on Instagram | IG account is **Business/Creator** and linked to the Page; IG Account ID matches; **بوت إنستجرام** ON; token includes `instagram_manage_messages`. |
-| Webhook times out / Meta retries | The handler sends `typing_on`, waits 3–4s, then calls Gemini — usually < 12s total. If you ever hit limits under heavy load, convert it to respond `200` immediately and finish the reply in the background (Cloudflare `waitUntil` or a Queue). Ask and I'll wire that up. |
+| Webhook times out / Meta retries | Already handled: the handler returns `200` immediately and finishes the slow work (typing indicator + 3–4s pause + Gemini + Graph send) in the background via `after()` → Cloudflare `ctx.waitUntil()` (30s window). Duplicate redeliveries are also deduped by Meta `mid`. |
 | Duplicated replies | Shouldn't happen — the webhook dedupes by Meta `mid`. If you changed the schema after deploying, re-run `supabase/schema.sql`. |
 
 ## Free-tier notes
