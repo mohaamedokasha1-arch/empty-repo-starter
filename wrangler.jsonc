@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Worker name — also used for the self-reference service binding below.
+  "name": "raddai",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-01-01",
+  // nodejs_compat is REQUIRED so Supabase + Gemini SDKs work on the Workers runtime.
+  "compatibility_flags": ["nodejs_compat"],
+  // Static assets produced by the OpenNext build (JS/CSS/SVG/etc).
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Self-reference binding used by OpenNext's internal routing/caching layer.
+  // The service name MUST match "name" above.
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "raddai"
+    }
+  ]
+  // NOTE: secrets (SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY, META_VERIFY_TOKEN)
+  // are NOT stored here. Set them with `wrangler secret put <NAME>` (production)
+  // or in `.dev.vars` (local). See DEPLOYMENT.md.
+}

@@ -1,17 +1,23 @@
-# RaddAI — Deployment & Meta Setup Guide
+# RaddAI — Deployment Guide (Cloudflare)
 
-Step-by-step instructions to deploy on **Vercel** and connect the webhook in **Meta for Developers** (Facebook Messenger + Instagram DMs).
+Step-by-step instructions to deploy on **Cloudflare Workers** and connect the webhook in
+**Meta for Developers** (Facebook Messenger + Instagram DMs).
+
+This app is deployed with the official **OpenNext for Cloudflare** adapter
+(`@opennextjs/cloudflare`), which runs the full Next.js App Router on Cloudflare's
+`workerd` runtime. The build has been verified to produce `.open-next/worker.js` and to
+serve all routes (including the unified `/api/webhook`) on the Workers runtime.
 
 ---
 
 ## 0) What you need
 
+- A **Cloudflare** account (free tier works) — https://dash.cloudflare.com
 - A **Supabase** account (free tier) — https://supabase.com
-- A **Google** account for the Gemini API key (free tier works) — https://aistudio.google.com/apikey
+- A **Google** account for the Gemini API key (free tier) — https://aistudio.google.com/apikey
 - A **Meta developer** account — https://developers.facebook.com
-- A **Vercel** account (free Hobby tier) — https://vercel.com
 - A Facebook **Page** and an **Instagram Business account linked to that Page**
-  (Instagram app → Settings → Account type → Switch to professional/business account, then
+  (Instagram app → Settings → Account type → switch to professional/business, then
   Page Settings → Linked Accounts → Instagram → Connect).
 
 ---
@@ -19,113 +25,155 @@ Step-by-step instructions to deploy on **Vercel** and connect the webhook in **M
 ## 1) Supabase (database + auth)
 
 1. Create a new project at https://supabase.com.
-2. Go to **SQL Editor → New query**, paste the entire contents of
-   [`supabase/schema.sql`](./supabase/schema.sql), and click **Run**.
+2. **SQL Editor → New query**, paste the entire contents of
+   [`supabase/schema.sql`](./supabase/schema.sql), and **Run**.
    This creates the `channels` and `messages` tables with indexes + RLS policies.
-3. Go to **Project Settings → API** and copy:
+3. **Project Settings → API** → copy:
    - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
    - **anon / public key** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` *(keep it secret!)*
-4. (Optional, for easier testing) **Authentication → Providers → Email** →
-   turn **Confirm email** off, so new accounts get a session immediately.
-   (Leave it on in production — the app handles the confirmation link via `/auth/callback`.)
+   - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` *(secret — never commit)*
+4. (Optional, easier testing) **Authentication → Providers → Email** → turn **Confirm email**
+   off so new accounts get a session immediately. Leave it on in production — the app
+   handles the confirmation link via `/auth/callback`.
 
 ## 2) Google Gemini (AI)
 
-1. Open https://aistudio.google.com/apikey.
-2. Click **Create API key** (free) → copy it → `GEMINI_API_KEY`.
+1. https://aistudio.google.com/apikey → **Create API key** (free) → `GEMINI_API_KEY`.
    The app uses the free `gemini-2.5-flash` model.
 
 ## 3) Meta for Developers (Pages + Instagram)
 
-1. Go to https://developers.facebook.com/agents → **Create App** → type **Business**.
-2. Add the **Messenger** product and the **Webhooks** product (and **Instagram** if shown separately).
-3. **Get your IDs & token** (use [Graph API Explorer](https://developers.facebook.com/tools/explorer/)):
-   - `GET /me/accounts` → returns your **Page ID** and a Page Access Token.
-   - The Page object also returns `instagram_business_account.id` → your **Instagram Business Account ID**.
-   - For a long-lived token, exchange it via `GET /oauth/access_token` with
-     `fb_exchange_token` (see Meta docs "Long-lived access tokens"), then store it in the dashboard.
-4. **Choose a Verify Token** — any random string you like, e.g. `raddai-verify-2025`.
-   This exact value goes into `META_VERIFY_TOKEN`.
+1. https://developers.facebook.com/ → **Create App** → type **Business**.
+2. Add the **Messenger** and **Webhooks** products (and **Instagram** if listed separately).
+3. **Get IDs & token** (use [Graph API Explorer](https://developers.facebook.com/tools/explorer/)):
+   - `GET /me/accounts` → your **Page ID** + a Page Access Token.
+   - The Page also returns `instagram_business_account.id` → your **Instagram Business Account ID**.
+   - Exchange for a long-lived token (see Meta docs "Long-lived access tokens").
+4. **Pick a Verify Token** — any random string, e.g. `raddai-verify-2025`. This exact
+   value becomes `META_VERIFY_TOKEN`.
 
-## 4) Deploy on Vercel
+---
+
+## 4) Deploy on Cloudflare
+
+There are two ways. **Option A (Git-based) is recommended** because the dashboard sets
+environment variables once and makes them available at both build and runtime.
+
+### Option A — Cloudflare Workers Builds (connect your Git repo) ✅ recommended
 
 1. Push this repository to GitHub.
-2. On https://vercel.com → **Add New… → Project** → import the repo.
-   (Framework preset: Next.js — no build changes needed.)
-3. Under **Environment Variables**, add all five:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `GEMINI_API_KEY`
-   - `META_VERIFY_TOKEN`
-4. Click **Deploy** and wait for the build. Your app lives at
-   `https://<your-app>.vercel.app`.
-5. The webhook URL is therefore: **`https://<your-app>.vercel.app/api/webhook`**
+2. Cloudflare dashboard → **Workers & Pages → Create → Workers → Connect to Git**
+   (import `mohaamedokasha1-arch/empty-repo-starter` or your fork).
+3. In the build settings:
+   - **Build command:** `npx opennextjs-cloudflare build`
+   - **Deploy command:** `npx opennextjs-cloudflare deploy`
+4. Under **Settings → Variables / Secrets**, add:
+
+   | Name | Type | Value |
+   |---|---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | **Variable (plaintext)** | your Supabase URL — needed at build (client inlining) *and* runtime |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Variable (plaintext)** | your anon key — same, public by design |
+   | `SUPABASE_SERVICE_ROLE_KEY` | **Secret (encrypted)** | your service-role key — server/webhook only |
+   | `GEMINI_API_KEY` | **Secret (encrypted)** | your Gemini key — runtime only |
+   | `META_VERIFY_TOKEN` | **Secret (encrypted)** | your verify string — runtime only |
+
+   > The two `NEXT_PUBLIC_*` values are inlined into the browser bundle at **build** time,
+   > so they must be present when the build runs. Plaintext "Variables" in Workers Builds are
+   > available at both build and runtime, which is exactly what they need. The other three are
+   > runtime-only, so "Secrets" is the safe choice.
+5. **Save and Deploy.** Your app goes live at `https://raddai.<your-subdomain>.workers.dev`
+   (the exact URL is shown on the Worker page).
+
+### Option B — Deploy from your local machine (Wrangler CLI)
+
+```bash
+npm install
+npx wrangler login                 # opens browser to authorize Cloudflare
+
+# 1) Build-time values (inlined into the client bundle). Create .env.production:
+#    NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+#    NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+#    (.env* files are git-ignored)
+
+# 2) Runtime secrets on the Worker (server-side only):
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put META_VERIFY_TOKEN
+#    The two NEXT_PUBLIC_* values must ALSO exist at runtime for server code, so set them here too:
+npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
+npx wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+# 3) Build + deploy in one shot:
+npm run cf:deploy                  # = opennextjs-cloudflare build && opennextjs-cloudflare deploy
+```
+
+Your webhook URL is then `https://<worker-name>.<your-subdomain>.workers.dev/api/webhook`.
+
+### Local preview of the Cloudflare build (optional)
+
+```bash
+npm run cf:build       # produces .open-next/worker.js
+npx wrangler dev --ip 0.0.0.0 --port 3000   # runs it on the real workerd runtime
+```
+Runtime secrets for `wrangler dev` can be put in a local `.dev.vars` file
+(`NAME=value`, one per line — git-ignored).
+
+---
 
 ## 5) Connect the webhook in Meta (do this for BOTH platforms)
 
-After Vercel deploys:
+After deploying, your webhook URL is:
+**`https://<worker>.<subdomain>.workers.dev/api/webhook`**
 
 ### Messenger
-1. App Dashboard → **Messenger → Settings**.
-2. Generate/subscribe a **Page Access Token** for your Page
+1. App Dashboard → **Messenger → Settings** → generate/subscribe a **Page Access Token**
    (permissions: `pages_messaging`, `pages_show_list`, `pages_read_engagement`).
-3. Go to **Webhooks → Messenger → Edit subscription**:
-   - **Callback URL:** `https://<your-app>.vercel.app/api/webhook`
+2. **Webhooks → Messenger → Edit subscription**:
+   - **Callback URL:** your `.../api/webhook`
    - **Verify token:** the same value as `META_VERIFY_TOKEN`
-   - Click **Verify and Save** (Meta calls `GET /api/webhook` — our handler checks
+   - **Verify and Save** (Meta calls `GET /api/webhook`; our handler checks
      `hub.mode` / `hub.verify_token` and returns `hub.challenge`).
    - Subscribe to the field: **`messages`**.
 
 ### Instagram
 1. App Dashboard → **Instagram → Webhooks** (or **Webhooks → Instagram**).
-2. Same **Callback URL** and **Verify token**, verify & save.
+2. Same **Callback URL** + **Verify token** → Verify and Save.
 3. Subscribe to the field: **`messages`**.
-4. Make sure your Instagram **Business/Creator account is connected to the Page**,
-   and the app subscription covers that account
-   (App Dashboard → App roles / Instagram → add your IG account if prompted).
+4. Ensure your Instagram **Business/Creator account is connected to the Page** and the
+   app subscription covers it.
 
-> 💡 The same `/api/webhook` endpoint serves both platforms — it detects
-> `body.object === "page"` (Messenger) vs `body.object === "instagram"` (DMs)
-> and routes accordingly.
+> 💡 One `/api/webhook` endpoint serves both platforms — it detects
+> `body.object === "page"` (Messenger) vs `body.object === "instagram"` (DMs) and routes.
+
+---
 
 ## 6) Go live 🚀
 
-1. Open your Vercel URL → **Create an account** → log in.
-2. **إعدادات القنوات:** paste the **Facebook Page ID** and/or **Instagram Business
-   Account ID**, paste the **Page Access Token**, flip the **بوت فيسبوك / بوت إنستجرام**
-   toggles ON, and save.
-3. **قاعدة معرفة البيزنس:** write your products, prices, address, working hours,
-   shipping and FAQs (+ optional tone notes like "ودود وشبابي"), and save.
+1. Open your Workers URL → **Create an account** → log in.
+2. **إعدادات القنوات:** paste the **Facebook Page ID** and/or **Instagram Business Account ID**,
+   paste the **Page Access Token**, flip the **بوت فيسبوك / بوت إنستجرام** toggles ON, save.
+3. **قاعدة معرفة البيزنس:** add products, prices, address, working hours, shipping, FAQs
+   (+ optional tone notes like "ودود وشبابي"), save.
 4. **شات تجريبي:** chat with the agent to test replies before going live.
-5. Send a real message to your Page/IG — the agent replies in Egyptian Arabic
-   after a natural "typing…" pause. Watch it in **أحدث المحادثات**.
+5. Message your Page/IG — the agent replies in Egyptian Arabic after a natural "typing…" pause.
 
-## Local development
-
-```bash
-npm install
-cp .env.local.example .env.local   # fill in the 5 variables
-npm run dev                        # http://localhost:3000
-```
-
-To receive real Meta webhooks locally, expose port 3000 with a tunnel
-(e.g. `ngrok http 3000` or `cloudflared tunnel --url http://localhost:3000`)
-and use `https://<tunnel-url>/api/webhook` as the Callback URL in Meta.
+---
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Meta says "Verification failed" | The **Verify token** in Meta ≠ `META_VERIFY_TOKEN` in Vercel env. They must match exactly (case-sensitive), then redeploy/respin. |
-| Bot doesn't reply on Messenger | Check the Page ID matches exactly; the **بوت فيسبوك** toggle is ON; the token has `pages_messaging`; you subscribed to the `messages` field. |
-| Bot doesn't reply on Instagram | IG account must be **Business/Creator** and linked to the Page; the IG Account ID matches; **بوت إنستجرام** is ON; token includes `instagram_manage_messages`. |
-| Replies never arrive in Vercel logs | The webhook URL wasn't saved/subscribed after verification, or the app is in Development Mode and the sender isn't a tester/admin of the app. |
-| Duplicate replies | Shouldn't happen — the webhook dedupes by Meta `mid`. If you changed the schema after deploying, re-run `supabase/schema.sql`. |
+| Meta says "Verification failed" | The **Verify token** in Meta ≠ `META_VERIFY_TOKEN` secret. They must match exactly (case-sensitive). Re-set the secret and redeploy. |
+| `NEXT_PUBLIC_SUPABASE_URL is undefined` at runtime | You set it only for the build. On Workers it must also be a **runtime** Variable/Secret (see step 4). |
+| Build fails: "Cannot find module '@opennextjs/cloudflare'" | Make sure dev dependencies are installed (`npm install` — not `--production`) and the build command is `npx opennextjs-cloudflare build`. |
+| Bot doesn't reply on Messenger | Page ID matches exactly; **بوت فيسبوك** toggle ON; token has `pages_messaging`; subscribed to `messages`. |
+| Bot doesn't reply on Instagram | IG account is **Business/Creator** and linked to the Page; IG Account ID matches; **بوت إنستجرام** ON; token includes `instagram_manage_messages`. |
+| Webhook times out / Meta retries | The handler sends `typing_on`, waits 3–4s, then calls Gemini — usually < 12s total. If you ever hit limits under heavy load, convert it to respond `200` immediately and finish the reply in the background (Cloudflare `waitUntil` or a Queue). Ask and I'll wire that up. |
+| Duplicated replies | Shouldn't happen — the webhook dedupes by Meta `mid`. If you changed the schema after deploying, re-run `supabase/schema.sql`. |
 
-## Free-tier limits (good to know)
+## Free-tier notes
 
-- **Gemini free tier:** ~10–20 requests/min & ~250/day on `gemini-2.5-flash` (check current quotas) — fine for MVP traffic.
-- **Vercel Hobby:** generous for an MVP; the webhook route sets `maxDuration = 60` for the typing pause + AI call.
-- **Supabase free:** 500 MB database — more than enough for chat logs; consider pruning old rows eventually.
+- **Cloudflare Workers free:** 100,000 requests/day. The webhook's 3–4s pause is I/O wait
+  (not CPU), so it's cheap. Fine for MVP traffic.
+- **Gemini free tier:** limited requests/min & /day on `gemini-2.5-flash` — check current quotas.
+- **Supabase free:** 500 MB — plenty for chat logs; prune old rows eventually.

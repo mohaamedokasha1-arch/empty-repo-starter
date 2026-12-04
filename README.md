@@ -10,6 +10,7 @@ A production-ready MVP built on 100% free-tier-friendly infrastructure:
 | Auth & Database | Supabase (PostgreSQL + Supabase Auth + RLS) |
 | AI | Google Gemini `gemini-2.5-flash` via `@google/genai` |
 | Messaging | Meta Graph API `v21.0` + one unified webhook for Messenger & Instagram |
+| Hosting | Cloudflare Workers via the OpenNext adapter (`@opennextjs/cloudflare`) |
 
 ## Features
 
@@ -46,8 +47,10 @@ A production-ready MVP built on 100% free-tier-friendly infrastructure:
 │   ├── supabase/                   # browser / server / service-role / middleware clients
 │   └── utils.ts
 ├── middleware.ts                   # Session refresh + route protection
+├── open-next.config.ts             # OpenNext for Cloudflare config
+├── wrangler.jsonc                  # Cloudflare Worker config
 ├── supabase/schema.sql             # Full SQL schema (tables + RLS + indexes)
-├── DEPLOYMENT.md                   # Vercel + Meta webhook setup guide
+├── DEPLOYMENT.md                   # Cloudflare + Meta webhook setup guide
 └── .env.local.example              # All required environment variables
 ```
 
@@ -60,7 +63,7 @@ cp .env.local.example .env.local   # fill in all 5 variables
 npm run dev
 ```
 
-Then follow **[DEPLOYMENT.md](./DEPLOYMENT.md)** to deploy on Vercel and connect the webhook URL in Meta for Developers (Messenger + Instagram).
+Then follow **[DEPLOYMENT.md](./DEPLOYMENT.md)** to deploy on **Cloudflare Workers** and connect the webhook URL in Meta for Developers (Messenger + Instagram).
 
 ## How the webhook works
 

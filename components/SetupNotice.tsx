@@ -12,7 +12,7 @@ export function SetupNotice() {
           .env.local.example
         </code>{' '}
         إلى <code dir="ltr" className="rounded bg-amber-200/60 px-1.5 py-0.5 font-mono text-xs dark:bg-amber-500/20">.env.local</code> واملأ القيم، أو ضيفها في
-        متغيرات البيئة على Vercel، وبعدها أعد تشغيل التطبيق.
+        متغيرات البيئة على Cloudflare Workers، وبعدها أعد تشغيل التطبيق.
       </p>
       <p className="mt-3 text-sm leading-7">
         التعليمات الكاملة خطوة بخطوة موجودة في ملف{' '}
